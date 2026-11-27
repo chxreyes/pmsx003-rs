@@ -1,6 +1,9 @@
 #![no_std]
 
-use embedded_io::{Read, Write, ErrorType, ReadExactError};
+use embedded_io::{ErrorType, Read, ReadExactError, Write};
+
+#[cfg(feature = "async")]
+mod async_io;
 
 const CMD_FRAME_SIZE: usize = 7;
 const OUTPUT_FRAME_SIZE: usize = 32;
@@ -11,7 +14,7 @@ type Response = [u8; RESPONSE_FRAME_SIZE];
 
 pub const MN1: u8 = 0x42;
 pub const MN2: u8 = 0x4D;
-const PASSIVE_MODE_RESPONSE: Response = [MN1, MN1, 0x00, 0x04, 0xE1, 0x00, 0x01, 0x74];
+const PASSIVE_MODE_RESPONSE: Response = [MN1, MN2, 0x00, 0x04, 0xE1, 0x00, 0x01, 0x74];
 const ACTIVE_MODE_RESPONSE: Response = [MN1, MN2, 0x00, 0x04, 0xE1, 0x01, 0x01, 0x75];
 const SLEEP_RESPONSE: Response = [MN1, MN2, 0x00, 0x04, 0xE4, 0x00, 0x01, 0x77];
 
@@ -29,19 +32,21 @@ pub struct PmsX003Sensor<UART> {
     uart: UART,
 }
 
+impl<UART> PmsX003Sensor<UART> {
+    /// Creates a new sensor instance
+    /// * `uart` - UART implementing the blocking or async embedded I/O traits
+    pub fn new(uart: UART) -> Self {
+        Self { uart }
+    }
+}
+
 impl<UART> PmsX003Sensor<UART>
 where
     UART: Read + Write + ErrorType,
 {
-    /// Creates a new sensor instance
-    /// * `uart` - UART implementing embedded-io Read + Write traits
-    pub fn new(uart: UART) -> Self {
-        Self { uart }
-    }
-
     fn read_from_device<T: AsMut<[u8]>>(&mut self, mut buffer: T) -> Result<T, Error<UART::Error>> {
         let buf = buffer.as_mut();
-        
+
         // Find the magic numbers (0x42, 0x4D) at the start of a frame
         let mut temp_buf = [0u8; 1];
         loop {
@@ -56,7 +61,7 @@ where
                     Err(e) => return Err(Error::Read(e)),
                 }
             }
-            
+
             // Read second magic number
             match self.uart.read_exact(&mut temp_buf) {
                 Ok(()) => {
@@ -74,7 +79,7 @@ where
                 Err(e) => return Err(Error::Read(e)),
             }
         }
-        
+
         Ok(buffer)
     }
 
@@ -234,5 +239,3 @@ impl OutputFrame {
         Ok(frame)
     }
 }
-
-
